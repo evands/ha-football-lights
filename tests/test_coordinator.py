@@ -74,7 +74,14 @@ ROWS = _read_recording(RECORDING)
 # 0 home possession, 1 red zone enter, 2 touchdown (still red zone),
 # 3 red zone exit (home possession), 4 extra point, 5-6 nothing, 7 possession -> away
 PAYLOADS = [ev for _, ev in ROWS[:8]]
-T0 = datetime.fromtimestamp(ROWS[0][0], UTC)
+# Start the frozen clock on a whole second (the recording's first t is
+# ...715.6). DataUpdateCoordinator schedules the next poll at
+# int(loop.time()) + stagger + interval, and async_fire_time_changed fires
+# handles up to 0.5 s early; from a fractional start an early fire gets
+# truncated to the previous second and the observed cadence becomes 4 s
+# instead of 5 whenever the stagger is < 0.1 s. Production never fires early,
+# so this is a harness artefact, not product behaviour.
+T0 = datetime.fromtimestamp(int(ROWS[0][0]), UTC)
 INFO = parse_game_info(PAYLOADS[0], LEAGUE)
 
 
@@ -645,3 +652,18 @@ async def test_options_reload_mid_game(hass: HomeAssistant, freezer, feed: Feed,
 
     await _unload(hass, entry)
     assert calls == []  # control is off: unload restores nothing
+
+
+@pytest.fixture(autouse=True)
+def _fixed_refresh_stagger():
+    """Pin DataUpdateCoordinator's random refresh stagger to a fixed 0.25 s.
+
+    HA picks 0.05-0.5 s at random per coordinator. A fixed in-range value keeps
+    the real shape (polls slightly after the whole second, so a release timer
+    due on the same second is ordered before the poll) while making the timer
+    heap, and so the order of same-tick callbacks, identical on every run.
+    Zero is not used: it is outside HA's range and puts polls and releases on
+    exactly the same instant.
+    """
+    with patch("homeassistant.helpers.update_coordinator.randint", return_value=250_000):
+        yield
