@@ -216,8 +216,9 @@ class LightDirector:
         for entity_id in entity_ids:
             state = self.hass.states.get(entity_id)
             members = state.attributes.get("entity_id") if state else None
-            if isinstance(members, (list, tuple)) and members:
-                candidates = [m for m in members if isinstance(m, str)]
+            # Hue room/zone groups expose their members as a set, HA groups as a list.
+            if isinstance(members, (list, tuple, set, frozenset)) and members:
+                candidates = sorted(m for m in members if isinstance(m, str))
             else:
                 candidates = [entity_id]
             for m in candidates:

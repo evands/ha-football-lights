@@ -40,8 +40,8 @@
             "data_description": {
               "home_possession": "Plays while the home team has the ball.",
               "home_red_zone": "Plays when the home team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
-              "home_touchdown": "Plays briefly after a the home team touchdown. Leave empty to flash the effect lights in team colours.",
-              "home_score": "Plays briefly after a the home team field goal or safety. Leave empty to flash the effect lights.",
+              "home_touchdown": "Plays briefly after a home team touchdown. Leave empty to flash the effect lights in team colours.",
+              "home_score": "Plays briefly after a home team field goal or safety. Leave empty to flash the effect lights.",
               "home_win": "Plays after the final whistle if the home team wins. Leave empty to leave the lights alone."
             }
           },
@@ -58,8 +58,8 @@
             "data_description": {
               "away_possession": "Plays while the away team has the ball.",
               "away_red_zone": "Plays when the away team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
-              "away_touchdown": "Plays briefly after a the away team touchdown. Leave empty to flash the effect lights in team colours.",
-              "away_score": "Plays briefly after a the away team field goal or safety. Leave empty to flash the effect lights.",
+              "away_touchdown": "Plays briefly after an away team touchdown. Leave empty to flash the effect lights in team colours.",
+              "away_score": "Plays briefly after an away team field goal or safety. Leave empty to flash the effect lights.",
               "away_win": "Plays after the final whistle if the away team wins. Leave empty to leave the lights alone."
             }
           },
@@ -133,8 +133,8 @@
             "data_description": {
               "home_possession": "Plays while the home team has the ball.",
               "home_red_zone": "Plays when the home team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
-              "home_touchdown": "Plays briefly after a the home team touchdown. Leave empty to flash the effect lights in team colours.",
-              "home_score": "Plays briefly after a the home team field goal or safety. Leave empty to flash the effect lights.",
+              "home_touchdown": "Plays briefly after a home team touchdown. Leave empty to flash the effect lights in team colours.",
+              "home_score": "Plays briefly after a home team field goal or safety. Leave empty to flash the effect lights.",
               "home_win": "Plays after the final whistle if the home team wins. Leave empty to leave the lights alone."
             }
           },
@@ -151,8 +151,8 @@
             "data_description": {
               "away_possession": "Plays while the away team has the ball.",
               "away_red_zone": "Plays when the away team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
-              "away_touchdown": "Plays briefly after a the away team touchdown. Leave empty to flash the effect lights in team colours.",
-              "away_score": "Plays briefly after a the away team field goal or safety. Leave empty to flash the effect lights.",
+              "away_touchdown": "Plays briefly after an away team touchdown. Leave empty to flash the effect lights in team colours.",
+              "away_score": "Plays briefly after an away team field goal or safety. Leave empty to flash the effect lights.",
               "away_win": "Plays after the final whistle if the away team wins. Leave empty to leave the lights alone."
             }
           },
