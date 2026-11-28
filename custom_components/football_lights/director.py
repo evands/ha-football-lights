@@ -1,0 +1,379 @@
+"""LightDirector: turns lighting states and game events into service calls."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import logging
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_call_later
+
+from . import effects
+from .const import (
+    CONF_AUTO_ENABLE,
+    CONF_EFFECT_LIGHTS,
+    CONF_FINAL_HOLD,
+    CONF_RED_ZONE_BOOST,
+    CONF_RESTORE_AFTER,
+    CONF_SCORE_DURATION,
+    CONF_TOUCHDOWN_DURATION,
+    DEFAULT_AUTO_ENABLE,
+    DEFAULT_FINAL_HOLD,
+    DEFAULT_RED_ZONE_BOOST,
+    DEFAULT_RESTORE_AFTER,
+    DEFAULT_SCORE_DURATION,
+    DEFAULT_TOUCHDOWN_DURATION,
+    HUE_BOOST_BRIGHTNESS,
+    HUE_BOOST_SPEED,
+)
+from .models import (
+    CELEBRATED_EVENTS,
+    EngineOutput,
+    EventType,
+    GameInfo,
+    LightState,
+    Side,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+#: States that mean the game is under way (used for auto-enable on first data).
+IN_GAME_STATES = frozenset(
+    {
+        LightState.NEUTRAL,
+        LightState.HOME_POSSESSION,
+        LightState.AWAY_POSSESSION,
+        LightState.HOME_RED_ZONE,
+        LightState.AWAY_RED_ZONE,
+        LightState.HALFTIME,
+    }
+)
+
+_RED_ZONE = {LightState.HOME_RED_ZONE: Side.HOME, LightState.AWAY_RED_ZONE: Side.AWAY}
+
+
+def simulate_kinds() -> list[str]:
+    """Every accepted ``kind`` for the simulate service."""
+    kinds = [s.value for s in LightState]
+    kinds += [f"{side}_{ev}" for side in Side for ev in sorted(CELEBRATED_EVENTS)]
+    return kinds
+
+
+def parse_celebration_kind(kind: str) -> tuple[Side, EventType] | None:
+    """'home_touchdown' -> (HOME, TOUCHDOWN); None if not a celebration kind."""
+    for side in Side:
+        prefix = f"{side}_"
+        if kind.startswith(prefix):
+            try:
+                event = EventType(kind[len(prefix) :])
+            except ValueError:
+                return None
+            return (side, event) if event in CELEBRATED_EVENTS else None
+    return None
+
+
+class LightDirector:
+    """Drives scenes, scripts and lights from the (delayed) game state."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, info: GameInfo) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.info = info
+        self.enabled = False
+        self._opts: dict[str, Any] = dict(entry.options)
+        self._state: LightState | None = None  # live base state (None until first data)
+        self._showing: tuple[str, bool] | None = None  # (entity_id, boosted) last applied
+        self._celebration: asyncio.Task | None = None
+        self._auto_enabled = False
+        self._snapshot_taken = False
+        self._final_unsub: CALLBACK_TYPE | None = None
+        self._listeners: list[Callable[[], None]] = []
+        self._hue_speed: dict[str, float] = {}  # original Hue scene speed (0-1)
+
+    # ------------------------------------------------------------------ options
+    def _opt(self, key: str, default: Any) -> Any:
+        value = self._opts.get(key)
+        return default if value is None else value
+
+    def _slot(self, key: str) -> str | None:
+        value = self._opts.get(key)
+        return value or None
+
+    @property
+    def _effect_lights(self) -> list[str]:
+        value = self._opts.get(CONF_EFFECT_LIGHTS) or []
+        return [value] if isinstance(value, str) else list(value)
+
+    @property
+    def _restore_scene_id(self) -> str:
+        # scene.create validates scene_id with cv.slug; entry ids are upper-case ULIDs.
+        return f"football_lights_restore_{self.entry.entry_id.lower()}"
+
+    # --------------------------------------------------------------- listeners
+    @callback
+    def async_add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
+        """Call ``cb`` whenever ``enabled`` changes. Returns an unsubscribe."""
+        self._listeners.append(cb)
+
+        @callback
+        def _remove() -> None:
+            if cb in self._listeners:
+                self._listeners.remove(cb)
+
+        return _remove
+
+    def _notify(self) -> None:
+        for cb in list(self._listeners):
+            try:
+                cb()
+            except Exception:
+                _LOGGER.exception("Error in light-control listener")
+
+    # --------------------------------------------------------- enable/disable
+    async def async_set_enabled(self, enabled: bool) -> None:
+        if enabled == self.enabled:
+            return
+        self.enabled = enabled
+        self._notify()
+        if enabled:
+            if self._opt(CONF_RESTORE_AFTER, DEFAULT_RESTORE_AFTER):
+                await self._async_snapshot()
+            self._showing = None
+            await self._apply_base(force=True)
+        else:
+            self._cancel_celebration()
+            self._cancel_final_timer()
+            await self._async_restore()
+
+    async def _async_snapshot(self) -> None:
+        lights = self._expand_groups(self._effect_lights)
+        if not lights:
+            self._snapshot_taken = False
+            return
+        try:
+            await self.hass.services.async_call(
+                "scene",
+                "create",
+                {"scene_id": self._restore_scene_id, "snapshot_entities": lights},
+                blocking=True,
+            )
+            self._snapshot_taken = True
+        except Exception:
+            _LOGGER.warning("Could not snapshot lights for restore", exc_info=True)
+            self._snapshot_taken = False
+
+    def _expand_groups(self, entity_ids: list[str]) -> list[str]:
+        """Replace light groups (e.g. a Hue room) by their member lights."""
+        out: list[str] = []
+        for entity_id in entity_ids:
+            state = self.hass.states.get(entity_id)
+            members = state.attributes.get("entity_id") if state else None
+            if isinstance(members, (list, tuple)) and members:
+                candidates = [m for m in members if isinstance(m, str)]
+            else:
+                candidates = [entity_id]
+            for m in candidates:
+                if m not in out:
+                    out.append(m)
+        return out
+
+    async def _async_restore(self) -> None:
+        self._showing = None
+        if not self._snapshot_taken:
+            return
+        self._snapshot_taken = False
+        await self._call("scene", "turn_on", {"entity_id": f"scene.{self._restore_scene_id}"})
+
+    # -------------------------------------------------------------- game input
+    async def async_handle(self, output: EngineOutput) -> None:
+        first = self._state is None
+        self._state = output.state
+        types = {ev.type for ev in output.events}
+
+        if self._opt(CONF_AUTO_ENABLE, DEFAULT_AUTO_ENABLE) and not self._auto_enabled:
+            if EventType.GAME_START in types or (first and output.state in IN_GAME_STATES):
+                self._auto_enabled = True
+                if not self.enabled:
+                    await self.async_set_enabled(True)  # applies base state
+
+        if EventType.FINAL in types and self.enabled:
+            self._schedule_final_disable()
+
+        if not self.enabled:
+            return
+
+        if EventType.SCORE_REVERSED in types and self._celebration is not None:
+            self._cancel_celebration()
+            self._showing = None
+
+        for ev in output.events:
+            if ev.type in CELEBRATED_EVENTS and ev.side is not None:
+                self._start_celebration(ev.side, ev.type, return_always=False)
+
+        if self._celebration is None:
+            await self._apply_base()
+        # else: the state is remembered in self._state and applied when it ends.
+
+    async def async_simulate(self, kind: str) -> None:
+        """Show ``kind`` on the lights regardless of ``enabled``."""
+        celebration = parse_celebration_kind(kind)
+        if celebration is not None:
+            self._start_celebration(*celebration, return_always=True)
+            return
+        state = LightState(kind)  # raises ValueError for unknown kinds
+        self._cancel_celebration()
+        self._showing = None
+        await self._apply_state(state, force=True)
+
+    # ------------------------------------------------------------- base state
+    async def _apply_base(self, force: bool = False) -> None:
+        if self._state is not None:
+            await self._apply_state(self._state, force=force)
+
+    def _resolve(self, state: LightState) -> tuple[str, bool] | None:
+        """(entity_id, boosted) for ``state``, or None to leave lights alone."""
+        if state is LightState.IDLE:
+            return None
+        if state in _RED_ZONE:
+            side = _RED_ZONE[state]
+            if slot := self._slot(f"{side}_red_zone"):
+                return slot, False
+            if not (slot := self._slot(f"{side}_possession")):
+                return None
+            boost = self._opt(CONF_RED_ZONE_BOOST, DEFAULT_RED_ZONE_BOOST)
+            return slot, bool(boost and self._is_hue_scene(slot))
+        slot = self._slot(state.value)
+        return (slot, False) if slot else None
+
+    async def _apply_state(self, state: LightState, force: bool = False) -> None:
+        target = self._resolve(state)
+        if target is None:
+            return
+        if target == self._showing and not force:
+            return
+        self._showing = target
+        await self._activate(*target)
+
+    def _is_hue_scene(self, entity_id: str) -> bool:
+        if not entity_id.startswith("scene."):
+            return False
+        entry = er.async_get(self.hass).async_get(entity_id)
+        return entry is not None and entry.platform == "hue"
+
+    async def _activate(self, entity_id: str, boosted: bool = False) -> None:
+        domain = entity_id.split(".", 1)[0]
+        if domain == "script":
+            await self._call("script", "turn_on", {"entity_id": entity_id})
+            return
+        if domain == "scene" and self._is_hue_scene(entity_id):
+            data: dict[str, Any] = {"entity_id": entity_id, "dynamic": True}
+            if boosted:
+                # hue.activate_scene's speed is written to the scene on the bridge
+                # (HueScenePut), so remember the original to put it back later.
+                if entity_id not in self._hue_speed:
+                    state = self.hass.states.get(entity_id)
+                    speed = state.attributes.get("speed") if state else None
+                    if isinstance(speed, (int, float)):
+                        self._hue_speed[entity_id] = float(speed)
+                data["speed"] = HUE_BOOST_SPEED
+                data["brightness"] = HUE_BOOST_BRIGHTNESS
+            elif entity_id in self._hue_speed:
+                data["speed"] = max(0, min(100, round(self._hue_speed[entity_id] * 100)))
+            await self._call("hue", "activate_scene", data)
+            return
+        if domain == "scene":
+            await self._call("scene", "turn_on", {"entity_id": entity_id})
+            return
+        # Anything else (e.g. a light) - best effort.
+        await self._call("homeassistant", "turn_on", {"entity_id": entity_id})
+
+    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+        try:
+            await self.hass.services.async_call(domain, service, data, blocking=False)
+        except Exception:
+            _LOGGER.warning("Service %s.%s failed for %s", domain, service, data, exc_info=True)
+
+    # ------------------------------------------------------------ celebrations
+    def _start_celebration(self, side: Side, event: EventType, *, return_always: bool) -> None:
+        if event is EventType.TOUCHDOWN:
+            slot = self._slot(f"{side}_touchdown")
+            duration = float(self._opt(CONF_TOUCHDOWN_DURATION, DEFAULT_TOUCHDOWN_DURATION))
+        else:
+            slot = self._slot(f"{side}_score")
+            duration = float(self._opt(CONF_SCORE_DURATION, DEFAULT_SCORE_DURATION))
+        lights = self._effect_lights
+        if not slot and not lights:
+            return
+        self._cancel_celebration()
+        self._showing = None  # lights are about to be altered
+        team = self.info.team(side)
+        self._celebration = self.entry.async_create_background_task(
+            self.hass,
+            self._run_celebration(slot, lights, team.color, team.alt_color, duration, return_always),
+            f"football_lights celebration {side}_{event}",
+        )
+
+    async def _run_celebration(
+        self,
+        slot: str | None,
+        lights: list[str],
+        color: str | None,
+        alt_color: str | None,
+        duration: float,
+        return_always: bool,
+    ) -> None:
+        me = asyncio.current_task()
+        try:
+            if slot:
+                await self._activate(slot)
+                await asyncio.sleep(duration)
+            else:
+                await effects.async_color_flash(self.hass, lights, color, alt_color, duration)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception("Celebration failed")
+        if self._celebration is me:
+            self._celebration = None
+        if self.enabled or return_always:
+            # The lights were altered, so re-activate the base slot even if unchanged.
+            self._showing = None
+            await self._apply_base(force=True)
+
+    def _cancel_celebration(self) -> None:
+        task, self._celebration = self._celebration, None
+        if task is not None and not task.done():
+            task.cancel()
+
+    # ------------------------------------------------------------------ final
+    def _schedule_final_disable(self) -> None:
+        self._cancel_final_timer()
+        minutes = float(self._opt(CONF_FINAL_HOLD, DEFAULT_FINAL_HOLD))
+
+        @callback
+        def _fire(_now: Any) -> None:
+            self._final_unsub = None
+            self.entry.async_create_background_task(
+                self.hass, self.async_set_enabled(False), "football_lights final hold"
+            )
+
+        self._final_unsub = async_call_later(self.hass, max(0.0, minutes * 60), _fire)
+
+    def _cancel_final_timer(self) -> None:
+        if self._final_unsub is not None:
+            self._final_unsub()
+            self._final_unsub = None
+
+    # --------------------------------------------------------------- shutdown
+    async def async_shutdown(self) -> None:
+        """Cancel everything; restore the lights if control was on."""
+        self._cancel_celebration()
+        self._cancel_final_timer()
+        if self.enabled:
+            self.enabled = False
+            await self._async_restore()
+        self._listeners.clear()

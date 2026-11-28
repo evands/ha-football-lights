@@ -1,0 +1,30 @@
+simulate:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: football_lights
+    kind:
+      required: true
+      example: home_touchdown
+      selector:
+        select:
+          custom_value: true
+          options:
+            - pregame
+            - neutral
+            - home_possession
+            - away_possession
+            - home_red_zone
+            - away_red_zone
+            - halftime
+            - home_win
+            - away_win
+            - idle
+            - home_touchdown
+            - away_touchdown
+            - home_field_goal
+            - away_field_goal
+            - home_safety
+            - away_safety

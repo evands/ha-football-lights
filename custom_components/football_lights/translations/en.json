@@ -1,0 +1,322 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Find a game",
+        "description": "Choose the league and, if you like, a team name to narrow the list. Games in the next week are shown.",
+        "data": {
+          "league": "League",
+          "query": "Team"
+        },
+        "data_description": {
+          "league": "Which kind of football.",
+          "query": "Optional. Part of a team name or abbreviation, such as Alabama or ALA."
+        }
+      },
+      "game": {
+        "title": "Pick the game",
+        "description": "Times are shown in your Home Assistant time zone.",
+        "data": {
+          "event_id": "Game"
+        },
+        "data_description": {
+          "event_id": "The game the lights will follow."
+        }
+      },
+      "scenes": {
+        "title": "Choose your scenes",
+        "description": "Home: {home_team}. Away: {away_team}.\n\nPick a scene or script for each moment you care about. Anything left empty is skipped.",
+        "sections": {
+          "home": {
+            "name": "Home team",
+            "description": "Scenes or scripts for the home team. All optional.",
+            "data": {
+              "home_possession": "Has the ball",
+              "home_red_zone": "In the red zone",
+              "home_touchdown": "Touchdown",
+              "home_score": "Field goal or safety",
+              "home_win": "Win"
+            },
+            "data_description": {
+              "home_possession": "Plays while the home team has the ball.",
+              "home_red_zone": "Plays when the home team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
+              "home_touchdown": "Plays briefly after a the home team touchdown. Leave empty to flash the effect lights in team colours.",
+              "home_score": "Plays briefly after a the home team field goal or safety. Leave empty to flash the effect lights.",
+              "home_win": "Plays after the final whistle if the home team wins. Leave empty to leave the lights alone."
+            }
+          },
+          "away": {
+            "name": "Away team",
+            "description": "Scenes or scripts for the away team. All optional.",
+            "data": {
+              "away_possession": "Has the ball",
+              "away_red_zone": "In the red zone",
+              "away_touchdown": "Touchdown",
+              "away_score": "Field goal or safety",
+              "away_win": "Win"
+            },
+            "data_description": {
+              "away_possession": "Plays while the away team has the ball.",
+              "away_red_zone": "Plays when the away team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
+              "away_touchdown": "Plays briefly after a the away team touchdown. Leave empty to flash the effect lights in team colours.",
+              "away_score": "Plays briefly after a the away team field goal or safety. Leave empty to flash the effect lights.",
+              "away_win": "Plays after the final whistle if the away team wins. Leave empty to leave the lights alone."
+            }
+          },
+          "general": {
+            "name": "Other moments",
+            "description": "Scenes for the rest of the game, and which lights to flash when there is no celebration scene.",
+            "data": {
+              "pregame": "Pregame",
+              "neutral": "Nobody has the ball",
+              "halftime": "Halftime",
+              "effect_lights": "Effect lights"
+            },
+            "data_description": {
+              "pregame": "Plays during the hour before kickoff.",
+              "neutral": "Plays at kickoff and whenever possession isn't known yet.",
+              "halftime": "Plays during halftime.",
+              "effect_lights": "Colour lights to flash in team colours after a score, when no scene is set for it."
+            }
+          },
+          "behavior": {
+            "name": "Timing and behaviour",
+            "description": "Fine-tuning. The defaults work for most homes.",
+            "data": {
+              "touchdown_duration": "Touchdown celebration length",
+              "score_duration": "Field goal celebration length",
+              "broadcast_delay": "TV delay",
+              "poll_interval": "Update interval during the game",
+              "final_hold": "Keep the win scene for",
+              "red_zone_boost": "Red zone boost for Hue scenes",
+              "auto_enable": "Take over the lights at kickoff",
+              "restore_after": "Put the lights back afterwards"
+            },
+            "data_description": {
+              "touchdown_duration": "Seconds to show the touchdown scene before going back to the game.",
+              "score_duration": "Seconds to show the field goal or safety scene.",
+              "broadcast_delay": "Your TV is usually a little behind the live score. Delay the lights by this many seconds so they don't spoil a play before you see it. You can also change this during the game.",
+              "poll_interval": "How often to check the score while the game is on, in seconds.",
+              "final_hold": "Minutes to keep the winner's scene after the game ends before handing the lights back.",
+              "red_zone_boost": "When no red zone scene is set and the team's scene is a Philips Hue scene, play it faster and brighter in the red zone.",
+              "auto_enable": "Turn on light control automatically when the game starts.",
+              "restore_after": "When light control turns off, return the effect lights to how they were before."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "no_games": "No upcoming games matched. Try another team name, or leave it empty to see every game.",
+      "cannot_connect": "Couldn't reach ESPN. Check your internet connection and try again."
+    },
+    "abort": {
+      "already_configured": "This game is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Scenes and timing",
+        "description": "Home: {home_team}. Away: {away_team}.\n\nPick a scene or script for each moment you care about. Anything left empty is skipped.",
+        "sections": {
+          "home": {
+            "name": "Home team",
+            "description": "Scenes or scripts for the home team. All optional.",
+            "data": {
+              "home_possession": "Has the ball",
+              "home_red_zone": "In the red zone",
+              "home_touchdown": "Touchdown",
+              "home_score": "Field goal or safety",
+              "home_win": "Win"
+            },
+            "data_description": {
+              "home_possession": "Plays while the home team has the ball.",
+              "home_red_zone": "Plays when the home team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
+              "home_touchdown": "Plays briefly after a the home team touchdown. Leave empty to flash the effect lights in team colours.",
+              "home_score": "Plays briefly after a the home team field goal or safety. Leave empty to flash the effect lights.",
+              "home_win": "Plays after the final whistle if the home team wins. Leave empty to leave the lights alone."
+            }
+          },
+          "away": {
+            "name": "Away team",
+            "description": "Scenes or scripts for the away team. All optional.",
+            "data": {
+              "away_possession": "Has the ball",
+              "away_red_zone": "In the red zone",
+              "away_touchdown": "Touchdown",
+              "away_score": "Field goal or safety",
+              "away_win": "Win"
+            },
+            "data_description": {
+              "away_possession": "Plays while the away team has the ball.",
+              "away_red_zone": "Plays when the away team is inside the opponent's 20. Leave empty to keep the 'has the ball' scene.",
+              "away_touchdown": "Plays briefly after a the away team touchdown. Leave empty to flash the effect lights in team colours.",
+              "away_score": "Plays briefly after a the away team field goal or safety. Leave empty to flash the effect lights.",
+              "away_win": "Plays after the final whistle if the away team wins. Leave empty to leave the lights alone."
+            }
+          },
+          "general": {
+            "name": "Other moments",
+            "description": "Scenes for the rest of the game, and which lights to flash when there is no celebration scene.",
+            "data": {
+              "pregame": "Pregame",
+              "neutral": "Nobody has the ball",
+              "halftime": "Halftime",
+              "effect_lights": "Effect lights"
+            },
+            "data_description": {
+              "pregame": "Plays during the hour before kickoff.",
+              "neutral": "Plays at kickoff and whenever possession isn't known yet.",
+              "halftime": "Plays during halftime.",
+              "effect_lights": "Colour lights to flash in team colours after a score, when no scene is set for it."
+            }
+          },
+          "behavior": {
+            "name": "Timing and behaviour",
+            "description": "Fine-tuning. The defaults work for most homes.",
+            "data": {
+              "touchdown_duration": "Touchdown celebration length",
+              "score_duration": "Field goal celebration length",
+              "broadcast_delay": "TV delay",
+              "poll_interval": "Update interval during the game",
+              "final_hold": "Keep the win scene for",
+              "red_zone_boost": "Red zone boost for Hue scenes",
+              "auto_enable": "Take over the lights at kickoff",
+              "restore_after": "Put the lights back afterwards"
+            },
+            "data_description": {
+              "touchdown_duration": "Seconds to show the touchdown scene before going back to the game.",
+              "score_duration": "Seconds to show the field goal or safety scene.",
+              "broadcast_delay": "Your TV is usually a little behind the live score. Delay the lights by this many seconds so they don't spoil a play before you see it. You can also change this during the game.",
+              "poll_interval": "How often to check the score while the game is on, in seconds.",
+              "final_hold": "Minutes to keep the winner's scene after the game ends before handing the lights back.",
+              "red_zone_boost": "When no red zone scene is set and the team's scene is a Philips Hue scene, play it faster and brighter in the red zone.",
+              "auto_enable": "Turn on light control automatically when the game starts.",
+              "restore_after": "When light control turns off, return the effect lights to how they were before."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "league": {
+      "options": {
+        "college-football": "College football (FBS)",
+        "nfl": "NFL"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "game_status": {
+        "name": "Game status",
+        "state": {
+          "pre": "Not started",
+          "in_progress": "In progress",
+          "halftime": "Halftime",
+          "delayed": "Delayed",
+          "final": "Final",
+          "off": "Postponed or canceled"
+        }
+      },
+      "lighting_state": {
+        "name": "Lighting state",
+        "state": {
+          "idle": "Idle",
+          "pregame": "Pregame",
+          "neutral": "Nobody has the ball",
+          "home_possession": "Home has the ball",
+          "away_possession": "Away has the ball",
+          "home_red_zone": "Home in the red zone",
+          "away_red_zone": "Away in the red zone",
+          "halftime": "Halftime",
+          "home_win": "Home wins",
+          "away_win": "Away wins"
+        }
+      },
+      "possession": {
+        "name": "Possession"
+      },
+      "home_score": {
+        "name": "{team} score"
+      },
+      "away_score": {
+        "name": "{team} score"
+      },
+      "down_distance": {
+        "name": "Down and distance"
+      },
+      "last_play": {
+        "name": "Last play"
+      },
+      "clock": {
+        "name": "Clock"
+      }
+    },
+    "binary_sensor": {
+      "red_zone": {
+        "name": "Red zone"
+      }
+    },
+    "switch": {
+      "light_control": {
+        "name": "Light control"
+      }
+    },
+    "number": {
+      "broadcast_delay": {
+        "name": "TV delay"
+      }
+    },
+    "event": {
+      "game_event": {
+        "name": "Game event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "game_start": "Kickoff",
+              "touchdown": "Touchdown",
+              "field_goal": "Field goal",
+              "safety": "Safety",
+              "extra_point": "Extra point",
+              "two_point": "Two-point conversion",
+              "score_reversed": "Score reversed",
+              "possession_change": "Change of possession",
+              "red_zone_enter": "Entered the red zone",
+              "red_zone_exit": "Left the red zone",
+              "halftime": "Halftime",
+              "second_half_start": "Second half",
+              "final": "Final"
+            }
+          }
+        }
+      }
+    },
+    "button": {
+      "test_home_touchdown": {
+        "name": "Test home touchdown"
+      },
+      "test_away_touchdown": {
+        "name": "Test away touchdown"
+      }
+    }
+  },
+  "services": {
+    "simulate": {
+      "name": "Simulate",
+      "description": "Show a game moment on the lights without changing the game. Handy for testing your scenes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Game",
+          "description": "The Football Lights game to use."
+        },
+        "kind": {
+          "name": "Moment",
+          "description": "A lighting state such as home_red_zone, or a side and event such as away_touchdown or home_field_goal."
+        }
+      }
+    }
+  }
+}
