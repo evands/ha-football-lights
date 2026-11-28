@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import MAX_BROADCAST_DELAY
+from .const import CONF_BROADCAST_DELAY, DOMAIN, MAX_BROADCAST_DELAY
 from .coordinator import FootballLightsCoordinator
 from .entity import FootballLightsEntity
 
@@ -48,6 +48,18 @@ class BroadcastDelayNumber(FootballLightsEntity, RestoreNumber):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        # The options flow also has a delay field. If it was just edited (this is a
+        # reload and the option differs from last time), it wins over the restored
+        # value; otherwise the number keeps whatever it was last set to.
+        entry = self.coordinator.config_entry
+        option = entry.options.get(CONF_BROADCAST_DELAY)
+        seen: dict[str, Any] = self.hass.data.setdefault(DOMAIN, {}).setdefault(
+            "delay_option_seen", {}
+        )
+        option_changed = entry.entry_id in seen and seen[entry.entry_id] != option
+        seen[entry.entry_id] = option
+        if option_changed:
+            return
         last = await self.async_get_last_number_data()
         if last is not None and last.native_value is not None:
             value = max(0.0, min(float(MAX_BROADCAST_DELAY), float(last.native_value)))

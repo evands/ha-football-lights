@@ -27,6 +27,7 @@ from .const import (
     DEFAULT_RESTORE_AFTER,
     DEFAULT_SCORE_DURATION,
     DEFAULT_TOUCHDOWN_DURATION,
+    DOMAIN,
     HUE_BOOST_BRIGHTNESS,
     HUE_BOOST_SPEED,
 )
@@ -54,6 +55,11 @@ IN_GAME_STATES = frozenset(
 )
 
 _RED_ZONE = {LightState.HOME_RED_ZONE: Side.HOME, LightState.AWAY_RED_ZONE: Side.AWAY}
+_WIN_STATES = frozenset({LightState.HOME_WIN, LightState.AWAY_WIN})
+
+#: hass.data[DOMAIN] keys used to carry runtime state across an options reload.
+DATA_CARRY = "carry"
+DATA_RELOADING = "reloading"
 
 
 def simulate_kinds() -> list[str]:
@@ -79,20 +85,32 @@ def parse_celebration_kind(kind: str) -> tuple[Side, EventType] | None:
 class LightDirector:
     """Drives scenes, scripts and lights from the (delayed) game state."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, info: GameInfo) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        info: GameInfo,
+        carry: dict[str, Any] | None = None,
+    ) -> None:
+        # ``carry`` is what async_shutdown(keep=True) returned before an options
+        # reload, so a reload mid-game neither re-snapshots nor re-enables.
+        carry = carry or {}
         self.hass = hass
         self.entry = entry
         self.info = info
-        self.enabled = False
+        self.enabled = bool(carry.get("enabled", False))
         self._opts: dict[str, Any] = dict(entry.options)
         self._state: LightState | None = None  # live base state (None until first data)
         self._showing: tuple[str, bool] | None = None  # (entity_id, boosted) last applied
         self._celebration: asyncio.Task | None = None
-        self._auto_enabled = False
-        self._snapshot_taken = False
+        self._auto_enabled = bool(carry.get("auto_enabled", False))
+        self._snapshot_taken = bool(carry.get("snapshot_taken", False))
+        #: The user switched light control off by hand; do not auto-enable over it.
+        self._user_off = bool(carry.get("user_off", False))
         self._final_unsub: CALLBACK_TYPE | None = None
         self._listeners: list[Callable[[], None]] = []
-        self._hue_speed: dict[str, float] = {}  # original Hue scene speed (0-1)
+        # original Hue scene speed (0-1), saved before the first red-zone boost
+        self._hue_speed: dict[str, float] = dict(carry.get("hue_speed", {}))
 
     # ------------------------------------------------------------------ options
     def _opt(self, key: str, default: Any) -> Any:
@@ -134,7 +152,9 @@ class LightDirector:
                 _LOGGER.exception("Error in light-control listener")
 
     # --------------------------------------------------------- enable/disable
-    async def async_set_enabled(self, enabled: bool) -> None:
+    async def async_set_enabled(self, enabled: bool, *, by_user: bool = True) -> None:
+        if by_user:
+            self._user_off = not enabled
         if enabled == self.enabled:
             return
         self.enabled = enabled
@@ -147,7 +167,31 @@ class LightDirector:
         else:
             self._cancel_celebration()
             self._cancel_final_timer()
+            await self._async_restore_hue_speed()
             await self._async_restore()
+
+    async def _async_restore_hue_speed(self) -> None:
+        """A boosted scene keeps its speed on the bridge; put the original back."""
+        showing = self._showing
+        if not showing or not showing[1]:
+            return
+        entity_id = showing[0]
+        speed = self._hue_speed.get(entity_id)
+        if speed is None:
+            return
+        try:
+            await self.hass.services.async_call(
+                "hue",
+                "activate_scene",
+                {
+                    "entity_id": entity_id,
+                    "dynamic": False,
+                    "speed": max(0, min(100, round(speed * 100))),
+                },
+                blocking=True,
+            )
+        except Exception:
+            _LOGGER.warning("Could not restore Hue scene speed for %s", entity_id, exc_info=True)
 
     async def _async_snapshot(self) -> None:
         lights = self._expand_groups(self._effect_lights)
@@ -194,13 +238,19 @@ class LightDirector:
         self._state = output.state
         types = {ev.type for ev in output.events}
 
-        if self._opt(CONF_AUTO_ENABLE, DEFAULT_AUTO_ENABLE) and not self._auto_enabled:
+        if (
+            self._opt(CONF_AUTO_ENABLE, DEFAULT_AUTO_ENABLE)
+            and not self._auto_enabled
+            and not self._user_off
+        ):
             if EventType.GAME_START in types or (first and output.state in IN_GAME_STATES):
                 self._auto_enabled = True
                 if not self.enabled:
-                    await self.async_set_enabled(True)  # applies base state
+                    await self.async_set_enabled(True, by_user=False)  # applies base state
 
-        if EventType.FINAL in types and self.enabled:
+        if self.enabled and (
+            EventType.FINAL in types or (first and output.state in _WIN_STATES)
+        ):
             self._schedule_final_disable()
 
         if not self.enabled:
@@ -222,6 +272,9 @@ class LightDirector:
         """Show ``kind`` on the lights regardless of ``enabled``."""
         celebration = parse_celebration_kind(kind)
         if celebration is not None:
+            if not self.enabled and not self._snapshot_taken:
+                # Light control is off: put the lights back afterwards.
+                await self._async_snapshot()
             self._start_celebration(*celebration, return_always=True)
             return
         state = LightState(kind)  # raises ValueError for unknown kinds
@@ -339,10 +392,17 @@ class LightDirector:
             _LOGGER.exception("Celebration failed")
         if self._celebration is me:
             self._celebration = None
-        if self.enabled or return_always:
+        if self.enabled:
             # The lights were altered, so re-activate the base slot even if unchanged.
             self._showing = None
             await self._apply_base(force=True)
+        elif return_always:
+            # A simulated celebration while light control is off.
+            if self._snapshot_taken:
+                await self._async_restore()
+            else:
+                self._showing = None
+                await self._apply_base(force=True)
 
     def _cancel_celebration(self) -> None:
         task, self._celebration = self._celebration, None
@@ -358,7 +418,9 @@ class LightDirector:
         def _fire(_now: Any) -> None:
             self._final_unsub = None
             self.entry.async_create_background_task(
-                self.hass, self.async_set_enabled(False), "football_lights final hold"
+                self.hass,
+                self.async_set_enabled(False, by_user=False),
+                "football_lights final hold",
             )
 
         self._final_unsub = async_call_later(self.hass, max(0.0, minutes * 60), _fire)
@@ -369,11 +431,27 @@ class LightDirector:
             self._final_unsub = None
 
     # --------------------------------------------------------------- shutdown
-    async def async_shutdown(self) -> None:
-        """Cancel everything; restore the lights if control was on."""
+    async def async_shutdown(self, keep: bool = False) -> dict[str, Any]:
+        """Cancel everything.
+
+        Normally restores the lights if control was on. With ``keep`` (an options
+        reload) the lights are left alone and the returned dict is handed to the
+        next director as ``carry``.
+        """
         self._cancel_celebration()
         self._cancel_final_timer()
-        if self.enabled:
+        carry: dict[str, Any] = {}
+        if keep:
+            carry = {
+                "enabled": self.enabled,
+                "auto_enabled": self._auto_enabled,
+                "snapshot_taken": self._snapshot_taken,
+                "user_off": self._user_off,
+                "hue_speed": dict(self._hue_speed),
+            }
+        elif self.enabled:
             self.enabled = False
+            await self._async_restore_hue_speed()
             await self._async_restore()
         self._listeners.clear()
+        return carry

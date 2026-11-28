@@ -158,7 +158,11 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
             _LOGGER.exception("Engine failed on snapshot; skipping it")
             return
         data = GameData(snapshot=snap, state=output.state, possession=self.engine.possession)
-        self.async_set_updated_data(data)
+        # Not async_set_updated_data: that restarts the poll timer, so with a
+        # broadcast delay every release would push the next poll back.
+        self.data = data
+        self.last_update_success = True
+        self.async_update_listeners()
         for ev in output.events:
             for cb in list(self._event_listeners):
                 try:

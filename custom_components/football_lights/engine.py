@@ -118,7 +118,11 @@ class GameEngine:
         prev_phase = prev.phase if prev else None
 
         # Rule 5: game start.
-        if not first and prev_phase is GamePhase.PRE and phase is GamePhase.IN_PROGRESS:
+        if (
+            not first
+            and prev_phase is GamePhase.PRE
+            and phase in (GamePhase.IN_PROGRESS, GamePhase.HALFTIME, GamePhase.DELAYED)
+        ):
             ev(EventType.GAME_START)
 
         # Rule 4: scores from per-side deltas.

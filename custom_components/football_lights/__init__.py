@@ -25,7 +25,7 @@ from .const import (
     SERVICE_SIMULATE,
 )
 from .coordinator import FootballLightsCoordinator
-from .director import LightDirector, simulate_kinds
+from .director import DATA_CARRY, DATA_RELOADING, LightDirector, simulate_kinds
 from .engine import GameEngine
 from .espn import EspnClient
 from .models import GameInfo
@@ -76,8 +76,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FootballLightsConfigEntr
     """Set up one followed game."""
     info = GameInfo.from_dict(entry.data[CONF_GAME])
     client = EspnClient(async_get_clientsession(hass))
-    engine = GameEngine(info)
-    director = LightDirector(hass, entry, info)
+    # State kept across an options reload, so a mid-game reload is seamless.
+    carry = hass.data.get(DOMAIN, {}).get(DATA_CARRY, {}).pop(entry.entry_id, None) or {}
+    engine = carry.get("engine") or GameEngine(info)
+    director = LightDirector(hass, entry, info, carry)
     coordinator = FootballLightsCoordinator(hass, entry, client, engine, director, info)
     entry.runtime_data = coordinator
 
@@ -88,7 +90,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: FootballLightsConfigEntr
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    reloading: set[str] = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_RELOADING, set())
+    reloading.add(entry.entry_id)
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        reloading.discard(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FootballLightsConfigEntry) -> bool:
@@ -96,6 +103,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: FootballLightsConfigEnt
     coordinator = entry.runtime_data
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        domain_data = hass.data.setdefault(DOMAIN, {})
+        keep = entry.entry_id in domain_data.get(DATA_RELOADING, ())
         await coordinator.async_shutdown()
-        await coordinator.director.async_shutdown()
+        carry = await coordinator.director.async_shutdown(keep=keep)
+        if keep:
+            carry["engine"] = coordinator.engine
+            domain_data.setdefault(DATA_CARRY, {})[entry.entry_id] = carry
     return unloaded
