@@ -43,6 +43,8 @@ CONF_SCORE_DURATION: Final = "score_duration"  # seconds (field goal, safety)
 CONF_POLL_INTERVAL: Final = "poll_interval"  # seconds while the game is live
 CONF_BROADCAST_DELAY: Final = "broadcast_delay"  # seconds; initial value of the number
 CONF_RED_ZONE_BOOST: Final = "red_zone_boost"  # Hue scenes: dynamic + fast + bright
+CONF_RED_ZONE_SPEED: Final = "red_zone_speed"  # Hue scene speed 1-100 in the red zone; 0 = leave it
+CONF_BOOST_EXCLUDE: Final = "boost_exclude_lights"  # lights left out of brightness increases
 CONF_AUTO_ENABLE: Final = "auto_enable"  # switch light control on at kickoff
 CONF_RESTORE_AFTER: Final = "restore_after"  # put lights back when control ends
 CONF_FINAL_HOLD: Final = "final_hold"  # minutes to hold the win scene
@@ -52,6 +54,7 @@ DEFAULT_SCORE_DURATION: Final = 10
 DEFAULT_POLL_INTERVAL: Final = 5
 DEFAULT_BROADCAST_DELAY: Final = 0
 DEFAULT_RED_ZONE_BOOST: Final = True
+DEFAULT_RED_ZONE_SPEED: Final = 100
 DEFAULT_AUTO_ENABLE: Final = True
 DEFAULT_RESTORE_AFTER: Final = True
 DEFAULT_FINAL_HOLD: Final = 10

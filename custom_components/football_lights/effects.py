@@ -33,6 +33,7 @@ async def async_color_flash(
     primary_hex: str | None,
     alt_hex: str | None,
     duration: float,
+    bright_ids: list[str] | None = None,
 ) -> None:
     """Alternate two colours on ``light_ids`` once a second for ``duration`` s.
 
@@ -41,6 +42,10 @@ async def async_color_flash(
     coroutine itself runs for ``duration`` and is cancellable (cancel the task
     that awaits it). It does not restore anything afterwards: the caller
     re-applies the base state.
+
+    ``bright_ids``: when given, only these lights are raised to full brightness
+    (once, at the start) and the per-second calls change colour only, so every
+    other light in ``light_ids`` keeps the level it had.
     """
     if not light_ids or duration <= 0:
         return
@@ -59,6 +64,18 @@ async def async_color_flash(
             {"rgb_color": alt, "brightness": 255},
         ]
     )
+    if bright_ids is not None and alt != primary:
+        frames = [{"rgb_color": primary}, {"rgb_color": alt}]
+        if bright_ids:
+            try:
+                await hass.services.async_call(
+                    "light",
+                    "turn_on",
+                    {"entity_id": list(bright_ids), "brightness": 255, "rgb_color": primary},
+                    blocking=False,
+                )
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Colour flash: could not brighten lights", exc_info=True)
     loop = asyncio.get_running_loop()
     end = loop.time() + duration
     i = 0

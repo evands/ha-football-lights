@@ -37,6 +37,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_AUTO_ENABLE,
     CONF_BROADCAST_DELAY,
+    CONF_BOOST_EXCLUDE,
     CONF_EFFECT_LIGHTS,
     CONF_EVENT_ID,
     CONF_FINAL_HOLD,
@@ -44,6 +45,8 @@ from .const import (
     CONF_LEAGUE,
     CONF_POLL_INTERVAL,
     CONF_RED_ZONE_BOOST,
+    CONF_RED_ZONE_SPEED,
+    DEFAULT_RED_ZONE_SPEED,
     CONF_RESTORE_AFTER,
     CONF_SCORE_DURATION,
     CONF_TOUCHDOWN_DURATION,
@@ -95,6 +98,7 @@ _BEHAVIOR_FIELDS: tuple[tuple[str, Any, Any], ...] = (
     (CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL, _seconds(3, 60)),
     (CONF_FINAL_HOLD, DEFAULT_FINAL_HOLD, _seconds(0, 120, "min")),
     (CONF_RED_ZONE_BOOST, DEFAULT_RED_ZONE_BOOST, BooleanSelector()),
+    (CONF_RED_ZONE_SPEED, DEFAULT_RED_ZONE_SPEED, _seconds(0, 100, "%")),
     (CONF_AUTO_ENABLE, DEFAULT_AUTO_ENABLE, BooleanSelector()),
     (CONF_RESTORE_AFTER, DEFAULT_RESTORE_AFTER, BooleanSelector()),
 )
@@ -128,6 +132,7 @@ def scenes_schema(current: dict[str, Any]) -> vol.Schema:
 
     general: dict[Any, Any] = {_slot_field(key, current): _SLOT_SELECTOR for key in GENERAL_SLOTS}
     general[_slot_field(CONF_EFFECT_LIGHTS, current)] = _LIGHTS_SELECTOR
+    general[_slot_field(CONF_BOOST_EXCLUDE, current)] = _LIGHTS_SELECTOR
 
     behavior = {
         vol.Optional(key, default=current.get(key, default)): selector

@@ -15,15 +15,18 @@ from homeassistant.helpers.event import async_call_later
 from . import effects
 from .const import (
     CONF_AUTO_ENABLE,
+    CONF_BOOST_EXCLUDE,
     CONF_EFFECT_LIGHTS,
     CONF_FINAL_HOLD,
     CONF_RED_ZONE_BOOST,
+    CONF_RED_ZONE_SPEED,
     CONF_RESTORE_AFTER,
     CONF_SCORE_DURATION,
     CONF_TOUCHDOWN_DURATION,
     DEFAULT_AUTO_ENABLE,
     DEFAULT_FINAL_HOLD,
     DEFAULT_RED_ZONE_BOOST,
+    DEFAULT_RED_ZONE_SPEED,
     DEFAULT_RESTORE_AFTER,
     DEFAULT_SCORE_DURATION,
     DEFAULT_TOUCHDOWN_DURATION,
@@ -125,6 +128,18 @@ class LightDirector:
     def _effect_lights(self) -> list[str]:
         value = self._opts.get(CONF_EFFECT_LIGHTS) or []
         return [value] if isinstance(value, str) else list(value)
+
+    def _bright_lights(self) -> list[str] | None:
+        """Lights that may be brightened, or None when no light is excluded.
+
+        Excluded lights (bare bulbs, say) keep the scene's own level in the
+        red-zone boost and in the colour flash.
+        """
+        value = self._opts.get(CONF_BOOST_EXCLUDE) or []
+        excluded = {value} if isinstance(value, str) else set(value)
+        if not excluded:
+            return None
+        return [e for e in self._expand_groups(self._effect_lights) if e not in excluded]
 
     @property
     def _restore_scene_id(self) -> str:
@@ -325,19 +340,35 @@ class LightDirector:
             return
         if domain == "scene" and self._is_hue_scene(entity_id):
             data: dict[str, Any] = {"entity_id": entity_id, "dynamic": True}
+            bright: list[str] | None = None
             if boosted:
-                # hue.activate_scene's speed is written to the scene on the bridge
-                # (HueScenePut), so remember the original to put it back later.
-                if entity_id not in self._hue_speed:
-                    state = self.hass.states.get(entity_id)
-                    speed = state.attributes.get("speed") if state else None
-                    if isinstance(speed, (int, float)):
-                        self._hue_speed[entity_id] = float(speed)
-                data["speed"] = HUE_BOOST_SPEED
-                data["brightness"] = HUE_BOOST_BRIGHTNESS
+                boost_speed = int(self._opt(CONF_RED_ZONE_SPEED, DEFAULT_RED_ZONE_SPEED))
+                if boost_speed > 0:
+                    # hue.activate_scene's speed is written to the scene on the bridge
+                    # (HueScenePut), so remember the original to put it back later.
+                    if entity_id not in self._hue_speed:
+                        state = self.hass.states.get(entity_id)
+                        speed = state.attributes.get("speed") if state else None
+                        if isinstance(speed, (int, float)):
+                            self._hue_speed[entity_id] = float(speed)
+                    data["speed"] = min(100, boost_speed)
+                bright = self._bright_lights()
+                if bright is None:
+                    data["brightness"] = HUE_BOOST_BRIGHTNESS
             elif entity_id in self._hue_speed:
                 data["speed"] = max(0, min(100, round(self._hue_speed[entity_id] * 100)))
-            await self._call("hue", "activate_scene", data)
+            if bright is None:
+                await self._call("hue", "activate_scene", data)
+                return
+            # Some lights are excluded from brightness increases: recall the scene at
+            # its own level, then brighten only the others.
+            await self._call("hue", "activate_scene", data, blocking=True)
+            if bright:
+                await self._call(
+                    "light",
+                    "turn_on",
+                    {"entity_id": bright, "brightness": HUE_BOOST_BRIGHTNESS},
+                )
             return
         if domain == "scene":
             await self._call("scene", "turn_on", {"entity_id": entity_id})
@@ -345,9 +376,11 @@ class LightDirector:
         # Anything else (e.g. a light) - best effort.
         await self._call("homeassistant", "turn_on", {"entity_id": entity_id})
 
-    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+    async def _call(
+        self, domain: str, service: str, data: dict[str, Any], blocking: bool = False
+    ) -> None:
         try:
-            await self.hass.services.async_call(domain, service, data, blocking=False)
+            await self.hass.services.async_call(domain, service, data, blocking=blocking)
         except Exception:
             _LOGGER.warning("Service %s.%s failed for %s", domain, service, data, exc_info=True)
 
@@ -386,7 +419,14 @@ class LightDirector:
                 await self._activate(slot)
                 await asyncio.sleep(duration)
             else:
-                await effects.async_color_flash(self.hass, lights, color, alt_color, duration)
+                await effects.async_color_flash(
+                    self.hass,
+                    lights,
+                    color,
+                    alt_color,
+                    duration,
+                    bright_ids=self._bright_lights(),
+                )
         except asyncio.CancelledError:
             raise
         except Exception:
