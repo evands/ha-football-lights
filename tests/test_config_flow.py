@@ -213,3 +213,132 @@ async def test_options_flow_round_trip(hass: HomeAssistant) -> None:
     assert "away_possession" not in entry.options
     assert entry.options["broadcast_delay"] == 12
     assert entry.options["final_hold"] == 10
+
+
+# ------------------------------------------- red-zone boost options (new fields)
+async def _to_scenes(hass: HomeAssistant) -> dict[str, Any]:
+    result = await _start(hass)
+    with patch(FIND_GAMES, return_value=[GAME]):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"league": LEAGUE_COLLEGE}
+        )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EVENT_ID: "401856757"}
+    )
+    assert result["step_id"] == "scenes"
+    return result
+
+
+def _section_keys(result: dict[str, Any], name: str) -> dict[str, Any]:
+    schema = result["data_schema"].schema
+    key = next(k for k in schema if k == name)
+    return {str(k): k for k in schema[key].schema.schema}
+
+
+async def test_config_flow_stores_red_zone_options(hass: HomeAssistant) -> None:
+    result = await _to_scenes(hass)
+    assert "boost_exclude_lights" in _section_keys(result, "general")
+    behavior = _section_keys(result, "behavior")
+    assert behavior["red_zone_speed"].default() == 100
+    assert behavior["red_zone_brightness_step"].default() == 20
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            **SCENES_INPUT,
+            "general": {**SCENES_INPUT["general"], "boost_exclude_lights": ["light.bulb"]},
+            "behavior": {"red_zone_speed": 0, "red_zone_brightness_step": 35},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    opts = result["options"]
+    assert opts["boost_exclude_lights"] == ["light.bulb"]
+    assert "red_zone_speed" in opts and opts["red_zone_speed"] == 0
+    assert type(opts["red_zone_speed"]) is int
+    assert opts["red_zone_brightness_step"] == 35
+    assert type(opts["red_zone_brightness_step"]) is int
+
+
+async def test_config_flow_red_zone_defaults(hass: HomeAssistant) -> None:
+    result = await _to_scenes(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], SCENES_INPUT)
+    opts = result["options"]
+    assert opts["red_zone_speed"] == 100
+    assert opts["red_zone_brightness_step"] == 20
+    assert "boost_exclude_lights" not in opts
+
+
+def _red_zone_entry(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{LEAGUE_COLLEGE}_401856757",
+        title=GAME.name,
+        data={CONF_LEAGUE: LEAGUE_COLLEGE, CONF_EVENT_ID: "401856757", CONF_GAME: GAME.to_dict()},
+        options={
+            "away_possession": "scene.theater_auburn",
+            "effect_lights": ["light.theater"],
+            "boost_exclude_lights": ["light.bulb"],
+            "red_zone_speed": 50,
+            "red_zone_brightness_step": 10,
+        },
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.mark.parametrize(
+    "general",
+    [
+        {"effect_lights": ["light.theater"], "boost_exclude_lights": []},  # emptied
+        {"effect_lights": ["light.theater"]},  # UI omits the emptied field
+    ],
+)
+async def test_options_flow_red_zone_options(
+    hass: HomeAssistant, general: dict[str, Any]
+) -> None:
+    entry = _red_zone_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    general_keys = _section_keys(result, "general")
+    assert general_keys["boost_exclude_lights"].description == {
+        "suggested_value": ["light.bulb"]
+    }
+    behavior = _section_keys(result, "behavior")
+    assert behavior["red_zone_speed"].default() == 50
+    assert behavior["red_zone_brightness_step"].default() == 10
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "home": {},
+            "away": {"away_possession": "scene.theater_auburn"},
+            "general": general,
+            "behavior": {"red_zone_speed": 0, "red_zone_brightness_step": 40},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert "boost_exclude_lights" not in entry.options
+    assert "red_zone_speed" in entry.options and entry.options["red_zone_speed"] == 0
+    assert entry.options["red_zone_brightness_step"] == 40
+
+
+async def test_options_flow_keeps_speed_zero_on_resave(hass: HomeAssistant) -> None:
+    """A stored 0 pre-fills as 0 and survives a save that leaves it untouched."""
+    entry = _red_zone_entry(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "red_zone_speed": 0}
+    )
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _section_keys(result, "behavior")["red_zone_speed"].default() == 0
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "home": {},
+            "away": {"away_possession": "scene.theater_auburn"},
+            "general": {"effect_lights": ["light.theater"], "boost_exclude_lights": ["light.bulb"]},
+            "behavior": {},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["red_zone_speed"] == 0
+    assert entry.options["boost_exclude_lights"] == ["light.bulb"]

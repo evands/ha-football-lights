@@ -325,6 +325,8 @@ class LightDirector:
     async def _apply_state(self, state: LightState, force: bool = False) -> None:
         target = self._resolve(state)
         if target is None:
+            # Nothing to show for this state; a red-zone brighten must not fire late.
+            self._cancel_brighten()
             return
         if target == self._showing and not force:
             return

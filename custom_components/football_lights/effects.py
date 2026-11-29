@@ -76,11 +76,18 @@ async def async_color_flash(
                 )
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Colour flash: could not brighten lights", exc_info=True)
+    targets = list(light_ids)
+    if bright_ids is not None and alt == primary:
+        # One colour: the pulse changes brightness, so only lights that may be
+        # brightened take part.
+        targets = list(bright_ids)
+        if not targets:
+            return
     loop = asyncio.get_running_loop()
     end = loop.time() + duration
     i = 0
     while loop.time() < end:
-        data = {"entity_id": list(light_ids), "transition": FLASH_TRANSITION}
+        data = {"entity_id": targets, "transition": FLASH_TRANSITION}
         data.update(frames[i % 2])
         try:
             await hass.services.async_call("light", "turn_on", data, blocking=False)
