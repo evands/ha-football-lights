@@ -43,6 +43,9 @@ ALL_SLOTS: Final = SIDE_SLOTS + GENERAL_SLOTS
 CONF_EFFECT_LIGHTS: Final = "effect_lights"  # light entity ids for built-in animation
 CONF_TOUCHDOWN_DURATION: Final = "touchdown_duration"  # seconds
 CONF_SCORE_DURATION: Final = "score_duration"  # seconds (field goal, safety)
+#: Extra seconds to hold a field-goal flash, on top of the TV delay. ESPN posts
+#: field goals sooner after the play than touchdowns, so one delay cannot fit both.
+CONF_FIELD_GOAL_DELAY: Final = "field_goal_delay"
 CONF_BROADCAST_DELAY: Final = "broadcast_delay"  # seconds; initial value of the number
 CONF_RED_ZONE_BOOST: Final = "red_zone_boost"  # Hue scenes: dynamic + fast + bright
 #: Hue scenes outside the red-zone boost: recall them with the moving palette (True)
@@ -59,6 +62,7 @@ CONF_FINAL_HOLD: Final = "final_hold"  # minutes to hold the win scene
 
 DEFAULT_TOUCHDOWN_DURATION: Final = 20
 DEFAULT_SCORE_DURATION: Final = 10
+DEFAULT_FIELD_GOAL_DELAY: Final = 0
 #: Seconds between polls while the game is live. Not a setting: nobody wants the
 #: lights slower. ESPN caches the single-game endpoint for 2 s (cache-control
 #: max-age=2), so 1 s polling sees each new copy within a second of it appearing.

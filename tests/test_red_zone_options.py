@@ -478,3 +478,36 @@ async def test_dynamic_scenes_default_keeps_plain_scenes_moving(
     await d.async_handle(AWAY)
     await _settle(hass)
     assert _of(calls, "hue.activate_scene")[-1] == {"entity_id": HUE_SCENE, "dynamic": True}
+
+
+# ----------------------------------------------------- field goals can be held back
+async def test_field_goal_delay_holds_the_flash_but_not_touchdowns(
+    hass: HomeAssistant, freezer, calls
+) -> None:
+    from custom_components.football_lights.models import EventType, GameEvent, Side
+
+    d = await _enabled(hass, freezer, field_goal_delay=6)
+    await d.async_handle(AWAY)
+    await _settle(hass)
+    calls.clear()
+
+    fg = EngineOutput(
+        LightState.AWAY_POSSESSION, (GameEvent(EventType.FIELD_GOAL, Side.AWAY, 3),)
+    )
+    await d.async_handle(fg)
+    await _settle(hass)
+    await _advance(hass, freezer, 4)
+    assert _of(calls, "light.turn_on") == []  # still holding
+    await _advance(hass, freezer, 4)
+    assert _of(calls, "light.turn_on")  # the flash has started
+
+    # Let it finish, then a touchdown flashes at once.
+    await _advance(hass, freezer, 8)
+    calls.clear()
+    td = EngineOutput(
+        LightState.AWAY_POSSESSION, (GameEvent(EventType.TOUCHDOWN, Side.AWAY, 6),)
+    )
+    await d.async_handle(td)
+    await _settle(hass)
+    await _advance(hass, freezer, 1)
+    assert _of(calls, "light.turn_on")

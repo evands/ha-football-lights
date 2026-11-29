@@ -94,7 +94,8 @@
               "restore_after": "Put the lights back afterwards",
               "red_zone_speed": "Red zone scene speed",
               "red_zone_brightness_step": "Red zone brightness increase",
-              "dynamic_scenes": "Moving colours during normal play"
+              "dynamic_scenes": "Moving colours during normal play",
+              "field_goal_delay": "Extra delay for field goals"
             },
             "data_description": {
               "touchdown_duration": "Seconds to show the touchdown scene before going back to the game.",
@@ -106,7 +107,8 @@
               "restore_after": "When light control turns off, return the effect lights to how they were before.",
               "red_zone_speed": "How fast the colours move in the red zone boost, from 1 to 100 (100 is the fastest and can feel chaotic). Set 0 to leave the scene's own speed alone.",
               "red_zone_brightness_step": "When some lights are kept at their normal brightness, the other lights get this much brighter than the scene in the red zone (20 means 20 points brighter, not full brightness). Set 0 for no change.",
-              "dynamic_scenes": "On: Hue scenes play with their colours drifting from light to light. Off: each light holds its own colour, and only the red zone boost sets the colours moving. This setting decides it; the dynamic switch in the Hue app is not used."
+              "dynamic_scenes": "On: Hue scenes play with their colours drifting from light to light. Off: each light holds its own colour, and only the red zone boost sets the colours moving. This setting decides it; the dynamic switch in the Hue app is not used.",
+              "field_goal_delay": "Seconds to hold a field goal flash, on top of the TV delay. The score feed reports field goals sooner after the play than touchdowns, so use this if field goals light up before you see them."
             }
           }
         }
@@ -193,7 +195,8 @@
               "restore_after": "Put the lights back afterwards",
               "red_zone_speed": "Red zone scene speed",
               "red_zone_brightness_step": "Red zone brightness increase",
-              "dynamic_scenes": "Moving colours during normal play"
+              "dynamic_scenes": "Moving colours during normal play",
+              "field_goal_delay": "Extra delay for field goals"
             },
             "data_description": {
               "touchdown_duration": "Seconds to show the touchdown scene before going back to the game.",
@@ -205,7 +208,8 @@
               "restore_after": "When light control turns off, return the effect lights to how they were before.",
               "red_zone_speed": "How fast the colours move in the red zone boost, from 1 to 100 (100 is the fastest and can feel chaotic). Set 0 to leave the scene's own speed alone.",
               "red_zone_brightness_step": "When some lights are kept at their normal brightness, the other lights get this much brighter than the scene in the red zone (20 means 20 points brighter, not full brightness). Set 0 for no change.",
-              "dynamic_scenes": "On: Hue scenes play with their colours drifting from light to light. Off: each light holds its own colour, and only the red zone boost sets the colours moving. This setting decides it; the dynamic switch in the Hue app is not used."
+              "dynamic_scenes": "On: Hue scenes play with their colours drifting from light to light. Off: each light holds its own colour, and only the red zone boost sets the colours moving. This setting decides it; the dynamic switch in the Hue app is not used.",
+              "field_goal_delay": "Seconds to hold a field goal flash, on top of the TV delay. The score feed reports field goals sooner after the play than touchdowns, so use this if field goals light up before you see them."
             }
           }
         }

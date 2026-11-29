@@ -14,6 +14,8 @@ from homeassistant.helpers.event import async_call_later
 
 from . import effects
 from .const import (
+    CONF_FIELD_GOAL_DELAY,
+    DEFAULT_FIELD_GOAL_DELAY,
     CONF_DYNAMIC_SCENES,
     DEFAULT_DYNAMIC_SCENES,
     BOOST_SETTLE,
@@ -284,7 +286,14 @@ class LightDirector:
 
         for ev in output.events:
             if ev.type in CELEBRATED_EVENTS and ev.side is not None:
-                self._start_celebration(ev.side, ev.type, return_always=False)
+                # Field goals reach ESPN's feed sooner than touchdowns, so they can
+                # be held back a little longer than everything else.
+                hold = 0.0
+                if ev.type is EventType.FIELD_GOAL:
+                    hold = float(self._opt(CONF_FIELD_GOAL_DELAY, DEFAULT_FIELD_GOAL_DELAY))
+                self._start_celebration(
+                    ev.side, ev.type, return_always=False, start_delay=max(0.0, hold)
+                )
 
         if self._celebration is None:
             await self._apply_base()
@@ -422,7 +431,14 @@ class LightDirector:
             _LOGGER.warning("Service %s.%s failed for %s", domain, service, data, exc_info=True)
 
     # ------------------------------------------------------------ celebrations
-    def _start_celebration(self, side: Side, event: EventType, *, return_always: bool) -> None:
+    def _start_celebration(
+        self,
+        side: Side,
+        event: EventType,
+        *,
+        return_always: bool,
+        start_delay: float = 0.0,
+    ) -> None:
         if event is EventType.TOUCHDOWN:
             slot = self._slot(f"{side}_touchdown")
             duration = float(self._opt(CONF_TOUCHDOWN_DURATION, DEFAULT_TOUCHDOWN_DURATION))
@@ -437,7 +453,9 @@ class LightDirector:
         team = self.info.team(side)
         self._celebration = self.entry.async_create_background_task(
             self.hass,
-            self._run_celebration(slot, lights, team.color, team.alt_color, duration, return_always),
+            self._run_celebration(
+                slot, lights, team.color, team.alt_color, duration, return_always, start_delay
+            ),
             f"football_lights celebration {side}_{event}",
         )
 
@@ -449,9 +467,14 @@ class LightDirector:
         alt_color: str | None,
         duration: float,
         return_always: bool,
+        start_delay: float = 0.0,
     ) -> None:
         me = asyncio.current_task()
         try:
+            if start_delay > 0:
+                # The lights keep showing what they had; base-state changes wait
+                # for the celebration to finish, as they do during the flash.
+                await asyncio.sleep(start_delay)
             if slot:
                 await self._activate(slot)
                 await asyncio.sleep(duration)
