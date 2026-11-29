@@ -22,6 +22,10 @@ from .models import (
 _POSSESSION_STATE = {Side.HOME: LightState.HOME_POSSESSION, Side.AWAY: LightState.AWAY_POSSESSION}
 _RED_ZONE_STATE = {Side.HOME: LightState.HOME_RED_ZONE, Side.AWAY: LightState.AWAY_RED_ZONE}
 
+#: A replay review takes a score off the board within a few minutes of the play.
+#: A drop outside this window, or of a different size, is a feed glitch.
+REVERSAL_WINDOW = timedelta(minutes=5)
+
 
 def classify_score(
     delta: int, last_play_type: str | None, *, after_touchdown: bool = True
@@ -61,6 +65,12 @@ class GameEngine:
         self._last: Snapshot | None = None
         #: (side, type) of the most recent score event, for the +2 heuristic.
         self._last_score: tuple[Side, EventType] | None = None
+        #: Per side: when its most recent scoring event happened and for how many points.
+        self._last_score_at: dict[Side, tuple[datetime, int]] = {}
+        #: Per side: the score it had before an unexplained drop. ESPN sometimes shows
+        #: a wrong lower score for minutes (seen live: 24 -> 18 -> 24) and the return
+        #: to the true value must not be celebrated as a touchdown.
+        self._glitch_peak: dict[Side, int] = {}
 
     # -- state ---------------------------------------------------------------
 
@@ -130,6 +140,16 @@ class GameEngine:
             for side in (Side.HOME, Side.AWAY):
                 delta = snap.score(side) - prev.score(side)
                 if delta > 0:
+                    peak = self._glitch_peak.get(side)
+                    if peak is not None:
+                        if snap.score(side) <= peak:
+                            # The feed is correcting itself, not a new score.
+                            if snap.score(side) == peak:
+                                del self._glitch_peak[side]
+                            continue
+                        # Only the points beyond the pre-glitch score are new.
+                        delta = snap.score(side) - peak
+                        del self._glitch_peak[side]
                     etype = classify_score(
                         delta,
                         snap.last_play_type,
@@ -137,9 +157,20 @@ class GameEngine:
                     )
                     ev(etype, side, delta)
                     self._last_score = (side, etype)
+                    self._last_score_at[side] = (now, delta)
                 elif delta < 0:
                     ev(EventType.SCORE_REVERSED, side, delta)
                     self._last_score = None
+                    recent = self._last_score_at.pop(side, None)
+                    overturned = (
+                        recent is not None
+                        and -delta == recent[1]
+                        and now - recent[0] <= REVERSAL_WINDOW
+                    )
+                    if not overturned:
+                        self._glitch_peak[side] = max(
+                            prev.score(side), self._glitch_peak.get(side, 0)
+                        )
 
         # Rule 2 + 6: sticky possession.
         old_possession = self.possession

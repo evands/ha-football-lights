@@ -363,3 +363,74 @@ def test_parse_every_recorded_payload() -> None:
         for _, event in rows:
             assert parse_game_info(event, "college-football").event_id == info.event_id
             parse_snapshot(event, info)
+
+
+# --- feed glitches: a score that dips and comes back ------------------------------
+
+
+def _timed(steps):
+    """Run (minutes after NOW, snapshot) pairs through one engine."""
+    eng = GameEngine(INFO)
+    return [eng.update(s, NOW + timedelta(minutes=m)) for m, s in steps]
+
+
+def test_score_glitch_dip_and_return_is_not_a_touchdown() -> None:
+    # Seen live (OU @ MIZ, 2026-11-28): 21 -> 24 field goal, five minutes later the
+    # feed showed 18 for several minutes, then went back to 24.
+    outs = _timed(
+        [
+            (0, replace(LIVE, away_score=21)),
+            (1, replace(LIVE, away_score=24, last_play_type="Field Goal Good")),
+            (6, replace(LIVE, away_score=18, last_play_type="End Period")),
+            (13, replace(LIVE, away_score=24, last_play_type="Field Goal Good")),
+            (20, replace(LIVE, away_score=31, last_play_type="Passing Touchdown")),
+        ]
+    )
+    assert types(outs[1]) == [E.FIELD_GOAL]
+    assert types(outs[2]) == [E.SCORE_REVERSED]
+    assert types(outs[3]) == []  # the feed correcting itself
+    assert types(outs[4]) == [E.TOUCHDOWN]  # real scores still count afterwards
+
+
+def test_score_glitch_partial_return_then_beyond() -> None:
+    outs = _timed(
+        [
+            (0, replace(LIVE, home_score=24)),
+            (10, replace(LIVE, home_score=18)),
+            (11, replace(LIVE, home_score=21)),  # still below the old score
+            (12, replace(LIVE, home_score=27, last_play_type="Field Goal Good")),
+        ]
+    )
+    assert types(outs[2]) == []
+    (ev,) = outs[3].events  # only the 3 points beyond 24 are new
+    assert ev.type is E.FIELD_GOAL and ev.points == 3 and ev.side is H
+
+
+def test_overturned_touchdown_then_real_touchdown_celebrates() -> None:
+    # A replay review takes the same points off within minutes of the play.
+    outs = _timed(
+        [
+            (0, replace(LIVE, home_score=7)),
+            (1, replace(LIVE, home_score=13, last_play_type="Passing Touchdown")),
+            (2, replace(LIVE, home_score=7)),
+            (9, replace(LIVE, home_score=13, last_play_type="Rushing Touchdown")),
+        ]
+    )
+    assert types(outs[1]) == [E.TOUCHDOWN]
+    assert types(outs[2]) == [E.SCORE_REVERSED]
+    assert types(outs[3]) == [E.TOUCHDOWN]
+
+
+def test_recorded_score_glitch_does_not_fire_touchdown() -> None:
+    path = Path(__file__).parent / "fixtures" / "recordings" / "401856763.jsonl"
+    rows = read_recording(path)
+    info = parse_game_info(rows[0][1], "college-football")
+    eng = GameEngine(info)
+    scores = []
+    for t, payload in rows:
+        out = eng.update(parse_snapshot(payload, info), datetime.fromtimestamp(t, UTC))
+        scores += [(e.type, e.side, e.points) for e in out.events if e.points]
+    # Oklahoma (away) scored one touchdown in the recorded stretch; the 18 -> 24
+    # correction near the end must not add a second.
+    assert [s for s in scores if s[0] is E.TOUCHDOWN and s[1] is A] == [(E.TOUCHDOWN, A, 6)]
+    assert (E.SCORE_REVERSED, A, -6) in scores
