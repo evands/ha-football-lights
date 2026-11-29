@@ -14,6 +14,9 @@ from homeassistant.helpers.event import async_call_later
 
 from . import effects
 from .const import (
+    BOOST_SETTLE,
+    CONF_RED_ZONE_BRIGHTNESS_STEP,
+    DEFAULT_RED_ZONE_BRIGHTNESS_STEP,
     CONF_AUTO_ENABLE,
     CONF_BOOST_EXCLUDE,
     CONF_EFFECT_LIGHTS,
@@ -106,6 +109,7 @@ class LightDirector:
         self._state: LightState | None = None  # live base state (None until first data)
         self._showing: tuple[str, bool] | None = None  # (entity_id, boosted) last applied
         self._celebration: asyncio.Task | None = None
+        self._brighten_task: asyncio.Task | None = None
         self._auto_enabled = bool(carry.get("auto_enabled", False))
         self._snapshot_taken = bool(carry.get("snapshot_taken", False))
         #: The user switched light control off by hand; do not auto-enable over it.
@@ -334,6 +338,7 @@ class LightDirector:
         return entry is not None and entry.platform == "hue"
 
     async def _activate(self, entity_id: str, boosted: bool = False) -> None:
+        self._cancel_brighten()
         domain = entity_id.split(".", 1)[0]
         if domain == "script":
             await self._call("script", "turn_on", {"entity_id": entity_id})
@@ -363,18 +368,40 @@ class LightDirector:
             # Some lights are excluded from brightness increases: recall the scene at
             # its own level, then brighten only the others.
             await self._call("hue", "activate_scene", data, blocking=True)
-            if bright:
-                await self._call(
-                    "light",
-                    "turn_on",
-                    {"entity_id": bright, "brightness": HUE_BOOST_BRIGHTNESS},
-                )
+            self._schedule_brighten(bright, (entity_id, True))
             return
         if domain == "scene":
             await self._call("scene", "turn_on", {"entity_id": entity_id})
             return
         # Anything else (e.g. a light) - best effort.
         await self._call("homeassistant", "turn_on", {"entity_id": entity_id})
+
+    def _schedule_brighten(self, lights: list[str], target: tuple[str, bool]) -> None:
+        """Step ``lights`` up a little once the recalled scene has settled."""
+        self._cancel_brighten()
+        step = int(self._opt(CONF_RED_ZONE_BRIGHTNESS_STEP, DEFAULT_RED_ZONE_BRIGHTNESS_STEP))
+        if not lights or step <= 0:
+            return
+
+        async def _run() -> None:
+            me = asyncio.current_task()
+            await asyncio.sleep(BOOST_SETTLE)
+            if self._brighten_task is me:
+                self._brighten_task = None
+            if self._showing != target or self._celebration is not None:
+                return
+            await self._call(
+                "light", "turn_on", {"entity_id": lights, "brightness_step_pct": step}
+            )
+
+        self._brighten_task = self.entry.async_create_background_task(
+            self.hass, _run(), "football_lights red zone brighten"
+        )
+
+    def _cancel_brighten(self) -> None:
+        task, self._brighten_task = self._brighten_task, None
+        if task is not None and not task.done():
+            task.cancel()
 
     async def _call(
         self, domain: str, service: str, data: dict[str, Any], blocking: bool = False
@@ -446,6 +473,7 @@ class LightDirector:
                 await self._apply_base(force=True)
 
     def _cancel_celebration(self) -> None:
+        self._cancel_brighten()
         task, self._celebration = self._celebration, None
         if task is not None and not task.done():
             task.cancel()

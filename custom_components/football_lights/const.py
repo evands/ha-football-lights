@@ -45,6 +45,9 @@ CONF_BROADCAST_DELAY: Final = "broadcast_delay"  # seconds; initial value of the
 CONF_RED_ZONE_BOOST: Final = "red_zone_boost"  # Hue scenes: dynamic + fast + bright
 CONF_RED_ZONE_SPEED: Final = "red_zone_speed"  # Hue scene speed 1-100 in the red zone; 0 = leave it
 CONF_BOOST_EXCLUDE: Final = "boost_exclude_lights"  # lights left out of brightness increases
+#: Red zone, when lights are excluded: raise the others by this many percentage
+#: points above their level in the scene (0 = no brightening).
+CONF_RED_ZONE_BRIGHTNESS_STEP: Final = "red_zone_brightness_step"
 CONF_AUTO_ENABLE: Final = "auto_enable"  # switch light control on at kickoff
 CONF_RESTORE_AFTER: Final = "restore_after"  # put lights back when control ends
 CONF_FINAL_HOLD: Final = "final_hold"  # minutes to hold the win scene
@@ -55,6 +58,7 @@ DEFAULT_POLL_INTERVAL: Final = 5
 DEFAULT_BROADCAST_DELAY: Final = 0
 DEFAULT_RED_ZONE_BOOST: Final = True
 DEFAULT_RED_ZONE_SPEED: Final = 100
+DEFAULT_RED_ZONE_BRIGHTNESS_STEP: Final = 20
 DEFAULT_AUTO_ENABLE: Final = True
 DEFAULT_RESTORE_AFTER: Final = True
 DEFAULT_FINAL_HOLD: Final = 10
@@ -70,6 +74,9 @@ PREGAME_WINDOW: Final = 60 * 60  # seconds before kickoff that count as "pregame
 # --- Hue red-zone boost -------------------------------------------------------------
 HUE_BOOST_SPEED: Final = 100  # hue.activate_scene speed, 0-100
 HUE_BOOST_BRIGHTNESS: Final = 255  # hue.activate_scene brightness, 1-255
+#: Seconds to let light states settle after a scene recall before stepping brightness
+#: (light.turn_on's brightness_step_pct is computed from the state HA knows).
+BOOST_SETTLE: Final = 2.5
 
 # --- services ---------------------------------------------------------------------------
 SERVICE_SIMULATE: Final = "simulate"
