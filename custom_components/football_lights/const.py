@@ -54,7 +54,10 @@ CONF_FINAL_HOLD: Final = "final_hold"  # minutes to hold the win scene
 
 DEFAULT_TOUCHDOWN_DURATION: Final = 20
 DEFAULT_SCORE_DURATION: Final = 10
-DEFAULT_POLL_INTERVAL: Final = 5
+DEFAULT_POLL_INTERVAL: Final = 3
+#: ESPN serves the single-game endpoint with cache-control max-age=2, so polling
+#: faster than every 2 s mostly returns the same copy.
+MIN_POLL_INTERVAL: Final = 1
 DEFAULT_BROADCAST_DELAY: Final = 0
 DEFAULT_RED_ZONE_BOOST: Final = True
 DEFAULT_RED_ZONE_SPEED: Final = 100

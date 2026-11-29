@@ -368,7 +368,7 @@ async def test_broadcast_delay_holds_and_releases_in_order(
     hass: HomeAssistant, freezer, feed: Feed, calls, delay: int
 ) -> None:
     freezer.move_to(T0)
-    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=delay, effect_lights=[])
+    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=delay, effect_lights=[], poll_interval=5)
     entry = await _setup(hass, PAYLOADS[0], opts)
     coordinator = entry.runtime_data
     coordinator.broadcast_delay = delay
@@ -411,7 +411,7 @@ async def test_broadcast_delay_holds_and_releases_in_order(
     # Polling kept its normal in-progress interval while releases were pending.
     assert polls_at == list(range(5, 61, 5)), polls_at
     assert feed.calls == 1 + 12
-    assert coordinator.update_interval == timedelta(seconds=DEFAULT_POLL_INTERVAL)
+    assert coordinator.update_interval == timedelta(seconds=5)
 
     # Each poll released exactly `delay` s later, in order, no drops or duplicates.
     n = len(range(delay, 61, 5))
@@ -440,7 +440,7 @@ async def test_broadcast_delay_lowered_to_zero_mid_queue(
     hass: HomeAssistant, freezer, feed: Feed, calls
 ) -> None:
     freezer.move_to(T0)
-    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=30, effect_lights=[])
+    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=30, effect_lights=[], poll_interval=5)
     entry = await _setup(hass, PAYLOADS[0], opts)
     coordinator = entry.runtime_data
     coordinator.broadcast_delay = 30
@@ -450,7 +450,7 @@ async def test_broadcast_delay_lowered_to_zero_mid_queue(
     async def poll(i: int) -> None:
         feed.payload = PAYLOADS[i]
         before = feed.calls
-        for _ in range(DEFAULT_POLL_INTERVAL):
+        for _ in range(5):
             clock[0] += 1
             freezer.tick(timedelta(seconds=1))
             async_fire_time_changed(hass)
