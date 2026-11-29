@@ -17,11 +17,11 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_BROADCAST_DELAY,
-    CONF_POLL_INTERVAL,
     DEFAULT_BROADCAST_DELAY,
-    DEFAULT_POLL_INTERVAL,
+    LIVE_POLL_INTERVAL,
     DOMAIN,
     MAX_BROADCAST_DELAY,
+    POLL_FAILURE_BACKOFF,
     POLL_FAR_PREGAME,
     POLL_FINAL,
     POLL_HALFTIME,
@@ -69,9 +69,7 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
         self.broadcast_delay: float = float(
             DEFAULT_BROADCAST_DELAY if delay is None else delay
         )
-        self._poll_interval = float(
-            entry.options.get(CONF_POLL_INTERVAL) or DEFAULT_POLL_INTERVAL
-        )
+        self._poll_interval = float(LIVE_POLL_INTERVAL)
         self._event_listeners: list[Callable[[GameEvent], None]] = []
         self._queue: deque[tuple[int, Snapshot]] = deque()
         self._seq = 0
@@ -100,6 +98,10 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
             event = await self.client.fetch_event(self.info.league, self.info.event_id)
             snap = parse_snapshot(event, self.info)
         except EspnError as err:
+            # Back off while the feed is failing (rate limit, outage); the next
+            # successful poll sets the normal interval again.
+            current = self.update_interval.total_seconds() if self.update_interval else 0
+            self.update_interval = timedelta(seconds=max(current, POLL_FAILURE_BACKOFF))
             raise UpdateFailed(f"ESPN request failed: {err}") from err
         except Exception as err:  # parse bug: keep polling, keep last data
             raise UpdateFailed(f"Could not parse ESPN payload: {err}") from err

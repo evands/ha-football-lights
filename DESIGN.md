@@ -117,7 +117,7 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
 
 - `entry.runtime_data` is the coordinator.
 - Polls `fetch_event` on an adaptive interval: `POLL_FAR_PREGAME`, `POLL_PREGAME` inside the
-  window, `poll_interval` in progress and delayed, `POLL_HALFTIME`, `POLL_FINAL` after final.
+  window, `LIVE_POLL_INTERVAL` (1 s, not configurable) in progress and delayed, `POLL_HALFTIME`, `POLL_FINAL` after final.
 - Each parsed snapshot is released after `broadcast_delay` seconds (`async_call_later`; in
   order; immediately when 0), then: `engine.update` → `async_set_updated_data(GameData)` →
   event listeners → `director.async_handle(output)`.

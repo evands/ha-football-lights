@@ -24,8 +24,9 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.football_lights import coordinator as coordinator_module
 from custom_components.football_lights.const import (
-    DEFAULT_POLL_INTERVAL,
+    LIVE_POLL_INTERVAL,
     DOMAIN,
     HUE_BOOST_BRIGHTNESS,
     HUE_BOOST_SPEED,
@@ -254,7 +255,7 @@ async def test_replay_recording_end_to_end(
     lighting = _entity_id(hass, entry, "sensor", "lighting_state")
     events: list[EventType] = []
     coordinator.async_add_event_listener(lambda ev: events.append(ev.type))
-    interval = DEFAULT_POLL_INTERVAL
+    interval = LIVE_POLL_INTERVAL
 
     # First data, game already in progress: auto-enable, snapshot, home scene.
     assert feed.calls == 1
@@ -365,10 +366,12 @@ def _record_releases(coordinator, clock: list[int]) -> list[tuple[int, Any]]:
 # what catches a release that reschedules (pushes back) the next poll.
 @pytest.mark.parametrize("delay", [30, 32])
 async def test_broadcast_delay_holds_and_releases_in_order(
-    hass: HomeAssistant, freezer, feed: Feed, calls, delay: int
+    hass: HomeAssistant, freezer, feed: Feed, calls, delay: int, monkeypatch
 ) -> None:
+    # This test scripts an exact tick-by-tick timeline for a 5 s poll.
+    monkeypatch.setattr(coordinator_module, "LIVE_POLL_INTERVAL", 5)
     freezer.move_to(T0)
-    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=delay, effect_lights=[], poll_interval=5)
+    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=delay, effect_lights=[])
     entry = await _setup(hass, PAYLOADS[0], opts)
     coordinator = entry.runtime_data
     coordinator.broadcast_delay = delay
@@ -437,10 +440,12 @@ async def test_broadcast_delay_holds_and_releases_in_order(
 
 
 async def test_broadcast_delay_lowered_to_zero_mid_queue(
-    hass: HomeAssistant, freezer, feed: Feed, calls
+    hass: HomeAssistant, freezer, feed: Feed, calls, monkeypatch
 ) -> None:
+    # This test scripts an exact tick-by-tick timeline for a 5 s poll.
+    monkeypatch.setattr(coordinator_module, "LIVE_POLL_INTERVAL", 5)
     freezer.move_to(T0)
-    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=30, effect_lights=[], poll_interval=5)
+    opts = _base_options(home_red_zone=HOME_RZ_SCENE, broadcast_delay=30, effect_lights=[])
     entry = await _setup(hass, PAYLOADS[0], opts)
     coordinator = entry.runtime_data
     coordinator.broadcast_delay = 30
@@ -503,7 +508,7 @@ async def test_unload_with_pending_releases_leaves_nothing_behind(
     released = _record_releases(coordinator, [0])
     for i in (1, 2, 3):
         feed.payload = PAYLOADS[i]
-        for _ in range(DEFAULT_POLL_INTERVAL):
+        for _ in range(LIVE_POLL_INTERVAL):
             freezer.tick(timedelta(seconds=1))
             async_fire_time_changed(hass)
             await _settle(hass)
@@ -574,14 +579,14 @@ async def test_adaptive_poll_interval(
     async_fire_time_changed(hass)
     await _settle(hass)
     assert feed.calls == before + 1
-    assert coordinator.update_interval == timedelta(seconds=DEFAULT_POLL_INTERVAL)
+    assert coordinator.update_interval == timedelta(seconds=LIVE_POLL_INTERVAL)
     assert coordinator.director.enabled
     before = feed.calls
     for _ in range(60):
         freezer.tick(timedelta(seconds=1))
         async_fire_time_changed(hass)
         await _settle(hass)
-    assert feed.calls - before == 60 // DEFAULT_POLL_INTERVAL
+    assert feed.calls - before == 60 // LIVE_POLL_INTERVAL
 
     await _unload(hass, entry)
 
@@ -618,7 +623,7 @@ async def test_options_reload_mid_game(hass: HomeAssistant, freezer, feed: Feed,
 
     # Polling still drives the lights after the reload.
     feed.payload = home_row
-    for _ in range(DEFAULT_POLL_INTERVAL):
+    for _ in range(LIVE_POLL_INTERVAL):
         freezer.tick(timedelta(seconds=1))
         async_fire_time_changed(hass)
         await _settle(hass)
@@ -643,7 +648,7 @@ async def test_options_reload_mid_game(hass: HomeAssistant, freezer, feed: Feed,
     assert calls == []
 
     # ...including on the next polls (no auto-enable over the user's choice).
-    for _ in range(3 * DEFAULT_POLL_INTERVAL):
+    for _ in range(3 * LIVE_POLL_INTERVAL):
         freezer.tick(timedelta(seconds=1))
         async_fire_time_changed(hass)
         await _settle(hass)
