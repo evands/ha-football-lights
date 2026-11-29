@@ -445,3 +445,36 @@ async def test_flash_with_exclude_single_colour_pulses_only_bright_lights(
     assert flashes
     assert all(f["entity_id"] == ["light.a", "light.b"] for f in flashes)
     assert all("brightness" in f for f in flashes)
+
+
+# ------------------------------------------- still scenes, motion only in the red zone
+async def test_dynamic_scenes_off_plain_is_still_and_red_zone_moves(
+    hass: HomeAssistant, freezer, calls
+) -> None:
+    d = await _enabled(hass, freezer, dynamic_scenes=False, red_zone_speed=70)
+    await d.async_handle(AWAY)
+    await _settle(hass)
+    assert _of(calls, "hue.activate_scene")[-1] == {"entity_id": HUE_SCENE, "dynamic": False}
+
+    await d.async_handle(RZ)
+    await _settle(hass)
+    boost = _of(calls, "hue.activate_scene")[-1]
+    assert boost["dynamic"] is True and boost["speed"] == 70
+
+    # Leaving the red zone stops the motion and puts the scene's own speed back.
+    await d.async_handle(AWAY)
+    await _settle(hass)
+    assert _of(calls, "hue.activate_scene")[-1] == {
+        "entity_id": HUE_SCENE,
+        "dynamic": False,
+        "speed": round(ORIGINAL_SPEED * 100),
+    }
+
+
+async def test_dynamic_scenes_default_keeps_plain_scenes_moving(
+    hass: HomeAssistant, freezer, calls
+) -> None:
+    d = await _enabled(hass, freezer)
+    await d.async_handle(AWAY)
+    await _settle(hass)
+    assert _of(calls, "hue.activate_scene")[-1] == {"entity_id": HUE_SCENE, "dynamic": True}

@@ -14,6 +14,8 @@ from homeassistant.helpers.event import async_call_later
 
 from . import effects
 from .const import (
+    CONF_DYNAMIC_SCENES,
+    DEFAULT_DYNAMIC_SCENES,
     BOOST_SETTLE,
     CONF_RED_ZONE_BRIGHTNESS_STEP,
     DEFAULT_RED_ZONE_BRIGHTNESS_STEP,
@@ -346,7 +348,10 @@ class LightDirector:
             await self._call("script", "turn_on", {"entity_id": entity_id})
             return
         if domain == "scene" and self._is_hue_scene(entity_id):
-            data: dict[str, Any] = {"entity_id": entity_id, "dynamic": True}
+            # HA recalls a Hue scene still unless told otherwise; the Hue app's own
+            # dynamic toggle is not visible here, so this is the integration's choice.
+            dynamic = boosted or bool(self._opt(CONF_DYNAMIC_SCENES, DEFAULT_DYNAMIC_SCENES))
+            data: dict[str, Any] = {"entity_id": entity_id, "dynamic": dynamic}
             bright: list[str] | None = None
             if boosted:
                 boost_speed = int(self._opt(CONF_RED_ZONE_SPEED, DEFAULT_RED_ZONE_SPEED))

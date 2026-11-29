@@ -43,6 +43,9 @@ CONF_SCORE_DURATION: Final = "score_duration"  # seconds (field goal, safety)
 CONF_POLL_INTERVAL: Final = "poll_interval"  # seconds while the game is live
 CONF_BROADCAST_DELAY: Final = "broadcast_delay"  # seconds; initial value of the number
 CONF_RED_ZONE_BOOST: Final = "red_zone_boost"  # Hue scenes: dynamic + fast + bright
+#: Hue scenes outside the red-zone boost: recall them with the moving palette (True)
+#: or still, each light on its own colour (False). The boost is always moving.
+CONF_DYNAMIC_SCENES: Final = "dynamic_scenes"
 CONF_RED_ZONE_SPEED: Final = "red_zone_speed"  # Hue scene speed 1-100 in the red zone; 0 = leave it
 CONF_BOOST_EXCLUDE: Final = "boost_exclude_lights"  # lights left out of brightness increases
 #: Red zone, when lights are excluded: raise the others by this many percentage
@@ -60,6 +63,7 @@ DEFAULT_POLL_INTERVAL: Final = 3
 MIN_POLL_INTERVAL: Final = 1
 DEFAULT_BROADCAST_DELAY: Final = 0
 DEFAULT_RED_ZONE_BOOST: Final = True
+DEFAULT_DYNAMIC_SCENES: Final = True
 DEFAULT_RED_ZONE_SPEED: Final = 100
 DEFAULT_RED_ZONE_BRIGHTNESS_STEP: Final = 20
 DEFAULT_AUTO_ENABLE: Final = True
