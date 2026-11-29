@@ -195,7 +195,7 @@ class LightDirector:
         if not showing or not showing[1]:
             return
         entity_id = showing[0]
-        speed = self._hue_speed.get(entity_id)
+        speed = self._hue_speed.pop(entity_id, None)
         if speed is None:
             return
         try:
@@ -363,7 +363,10 @@ class LightDirector:
                 if bright is None:
                     data["brightness"] = HUE_BOOST_BRIGHTNESS
             elif entity_id in self._hue_speed:
-                data["speed"] = max(0, min(100, round(self._hue_speed[entity_id] * 100)))
+                # Back to the plain scene: put its own speed back, once. The saved
+                # value is dropped so a later edit of the scene in the Hue app is
+                # not overwritten by a stale copy.
+                data["speed"] = max(0, min(100, round(self._hue_speed.pop(entity_id) * 100)))
             if bright is None:
                 await self._call("hue", "activate_scene", data)
                 return
