@@ -22,6 +22,7 @@ from .const import (
     DOMAIN,
     MAX_BROADCAST_DELAY,
     POLL_FAILURE_BACKOFF,
+    POLL_FAILURES_BEFORE_BACKOFF,
     POLL_FAR_PREGAME,
     POLL_FINAL,
     POLL_HALFTIME,
@@ -76,6 +77,7 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
         self._timers: dict[int, CALLBACK_TYPE] = {}
         self._lock = asyncio.Lock()
         self._closed = False
+        self._failures = 0  # consecutive failed requests
 
     # --------------------------------------------------------------- listeners
     @callback
@@ -98,14 +100,18 @@ class FootballLightsCoordinator(DataUpdateCoordinator[GameData]):
             event = await self.client.fetch_event(self.info.league, self.info.event_id)
             snap = parse_snapshot(event, self.info)
         except EspnError as err:
-            # Back off while the feed is failing (rate limit, outage); the next
-            # successful poll sets the normal interval again.
-            current = self.update_interval.total_seconds() if self.update_interval else 0
-            self.update_interval = timedelta(seconds=max(current, POLL_FAILURE_BACKOFF))
+            # One failed request (a timeout, say) retries at the normal interval.
+            # Several in a row mean the feed is throttling or down: back off until
+            # the next success, which sets the normal interval again.
+            self._failures += 1
+            if self._failures >= POLL_FAILURES_BEFORE_BACKOFF:
+                current = self.update_interval.total_seconds() if self.update_interval else 0
+                self.update_interval = timedelta(seconds=max(current, POLL_FAILURE_BACKOFF))
             raise UpdateFailed(f"ESPN request failed: {err}") from err
         except Exception as err:  # parse bug: keep polling, keep last data
             raise UpdateFailed(f"Could not parse ESPN payload: {err}") from err
 
+        self._failures = 0
         self.update_interval = timedelta(seconds=self._interval_for(snap.phase))
         await self._enqueue(snap)
         return self.data  # type: ignore[return-value]  # may be None before first release

@@ -18,6 +18,7 @@ from .const import (
     ESPN_EVENT_URL,
     ESPN_SCOREBOARD_URL,
     LEAGUE_COLLEGE,
+    LIVE_REQUEST_TIMEOUT,
     REQUEST_TIMEOUT,
 )
 from .models import GameInfo, GamePhase, Side, Snapshot, Team
@@ -228,13 +229,18 @@ class EspnClient:
     def __init__(self, session: aiohttp.ClientSession) -> None:
         self._session = session
 
-    async def _get(self, url: str, params: dict[str, str] | None = None) -> dict:
+    async def _get(
+        self,
+        url: str,
+        params: dict[str, str] | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+    ) -> dict:
         try:
             async with self._session.get(
                 url,
                 params=params,
                 headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
                 if resp.status != 200:
                     raise EspnError(f"ESPN returned HTTP {resp.status} for {url}")
@@ -251,7 +257,10 @@ class EspnClient:
 
     async def fetch_event(self, league: str, event_id: str) -> dict:
         """One event payload (same shape as a scoreboard ``events`` entry)."""
-        return await self._get(ESPN_EVENT_URL.format(league=league, event_id=event_id))
+        return await self._get(
+            ESPN_EVENT_URL.format(league=league, event_id=event_id),
+            timeout=LIVE_REQUEST_TIMEOUT,
+        )
 
     async def find_games(
         self, league: str, *, days: int = 7, query: str | None = None

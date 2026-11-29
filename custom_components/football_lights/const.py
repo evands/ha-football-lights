@@ -17,7 +17,10 @@ LEAGUE_COLLEGE: Final = "college-football"
 LEAGUE_NFL: Final = "nfl"
 LEAGUES: Final = {LEAGUE_COLLEGE: "College football (FBS)", LEAGUE_NFL: "NFL"}
 COLLEGE_FBS_GROUP: Final = "80"
-REQUEST_TIMEOUT: Final = 10  # seconds
+REQUEST_TIMEOUT: Final = 10  # seconds; game search (large scoreboard payloads)
+#: Live polls must not wait long: a request that hangs holds up every later poll.
+#: Seen live 2026-11-28: one 10 s hang delayed a touchdown by about 13 s.
+LIVE_REQUEST_TIMEOUT: Final = 3  # seconds
 
 # --- entry.data --------------------------------------------------------------
 CONF_LEAGUE: Final = "league"
@@ -60,8 +63,10 @@ DEFAULT_SCORE_DURATION: Final = 10
 #: lights slower. ESPN caches the single-game endpoint for 2 s (cache-control
 #: max-age=2), so 1 s polling sees each new copy within a second of it appearing.
 LIVE_POLL_INTERVAL: Final = 1
-#: After a failed request, wait at least this long before the next one, so a
-#: throttled or struggling feed is not hit every second.
+#: After this many failed requests in a row, wait at least POLL_FAILURE_BACKOFF
+#: seconds between attempts, so a throttled or struggling feed is not hit every
+#: second. A single failure retries at the normal interval.
+POLL_FAILURES_BEFORE_BACKOFF: Final = 3
 POLL_FAILURE_BACKOFF: Final = 5
 DEFAULT_BROADCAST_DELAY: Final = 0
 DEFAULT_RED_ZONE_BOOST: Final = True
